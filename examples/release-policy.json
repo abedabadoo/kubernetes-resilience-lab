@@ -1,0 +1,27 @@
+{
+  "name": "catalog-full-quality",
+  "window_seconds": 30,
+  "windows": 3,
+  "thresholds": {
+    "min_requests": 150,
+    "max_error_rate": 0.05,
+    "max_error_delta": 0.02,
+    "max_p95_seconds": 0.3,
+    "max_p95_ratio": 1.5,
+    "max_scrape_age_seconds": 15
+  },
+  "queries": {
+    "stable": {
+      "requests": "sum(increase(http_requests_total{job=\"resilience-catalog\",variant=\"baseline\"}[{window}]))",
+      "errors": "sum(increase(http_requests_total{job=\"resilience-catalog\",variant=\"baseline\",quality!=\"full\"}[{window}]))",
+      "p95_seconds": "histogram_quantile(0.95,sum by(le)(rate(http_request_duration_seconds_bucket{job=\"resilience-catalog\",variant=\"baseline\"}[{window}])))",
+      "scrape_age_seconds": "time() - min(timestamp(up{job=\"resilience-catalog\",variant=\"baseline\"})) + 1000000000 * (1 - min(up{job=\"resilience-catalog\",variant=\"baseline\"}))"
+    },
+    "canary": {
+      "requests": "sum(increase(http_requests_total{job=\"resilience-catalog\",variant=\"hardened\",revision=\"{release_id}\"}[{window}]))",
+      "errors": "sum(increase(http_requests_total{job=\"resilience-catalog\",variant=\"hardened\",revision=\"{release_id}\",quality!=\"full\"}[{window}]))",
+      "p95_seconds": "histogram_quantile(0.95,sum by(le)(rate(http_request_duration_seconds_bucket{job=\"resilience-catalog\",variant=\"hardened\",revision=\"{release_id}\"}[{window}])))",
+      "scrape_age_seconds": "time() - min(timestamp(up{job=\"resilience-catalog\",variant=\"hardened\",revision=\"{release_id}\"})) + 1000000000 * (1 - min(up{job=\"resilience-catalog\",variant=\"hardened\",revision=\"{release_id}\"}))"
+    }
+  }
+}

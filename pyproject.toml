@@ -1,0 +1,9 @@
+[project]
+name = "kubernetes-resilience-lab"
+version = "0.1.0"
+description = "Reproducible Kubernetes resilience experiments with client-side SLO evidence"
+requires-python = ">=3.11"
+dependencies = []
+
+[tool.setuptools.packages.find]
+include = ["resilab*"]

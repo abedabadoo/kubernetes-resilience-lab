@@ -1,0 +1,80 @@
+name: Verify resilience experiments
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+    inputs:
+      autoscaling:
+        description: Run the resource-metrics/HPA burst experiment
+        type: boolean
+        default: false
+permissions:
+  contents: read
+jobs:
+  local:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+    - uses: actions/checkout@v4
+    - uses: actions/setup-python@v5
+      with:
+        python-version: '3.12'
+    - name: Contract, measurement, API guard tests
+      run: python -m unittest discover -s tests -v
+    - name: Real HTTP experiment (no Kubernetes)
+      run: |
+        mkdir -p evidence
+        python -m resilab.experiment --mode baseline --warmup 1 --baseline 4 --fault 4 --recovery 8 --output evidence/local-baseline.json
+        python -m resilab.experiment --mode hardened --warmup 1 --baseline 4 --fault 4 --recovery 8 --output evidence/local-hardened.json
+        python -m resilab.compare evidence/local-baseline.json evidence/local-hardened.json --require-outage-hypothesis --output evidence/local-comparison.json
+    - uses: actions/upload-artifact@v4
+      if: always()
+      with:
+        name: local-http-evidence
+        path: evidence/
+        if-no-files-found: ignore
+  kind:
+    runs-on: ubuntu-latest
+    timeout-minutes: 28
+    steps:
+    - uses: actions/checkout@v4
+    - uses: actions/setup-go@v5
+      with:
+        go-version: '1.23.x'
+    - uses: actions/setup-python@v5
+      with:
+        python-version: '3.12'
+    - uses: azure/setup-kubectl@v4
+      with:
+        version: 'v1.32.2'
+    - name: Install pinned kind
+      run: |
+        go install sigs.k8s.io/kind@v0.27.0
+        echo "$(go env GOPATH)/bin" >> "$GITHUB_PATH"
+    - name: Create isolated three-node lab and deploy both variants
+      run: bash scripts/cluster.sh setup
+    - name: Dependency outage experiment and assertion
+      run: bash scripts/cluster.sh run outage
+    - name: Catalog pod-loss experiment
+      run: bash scripts/cluster.sh run pod-loss
+    - name: Optional resource-metrics and burst experiment
+      if: github.event_name == 'workflow_dispatch' && inputs.autoscaling
+      run: |
+        bash scripts/cluster.sh autoscaling
+        bash scripts/cluster.sh run burst
+    - name: Diagnostics (including failed runs)
+      if: always()
+      run: |
+        mkdir -p evidence
+        kubectl --context kind-resilience-lab get pods -A -o wide > evidence/pods.txt || true
+        kubectl --context kind-resilience-lab get events -A --sort-by=.lastTimestamp > evidence/events.txt || true
+        kubectl --context kind-resilience-lab get hpa -A -o yaml > evidence/hpa.yaml || true
+    - uses: actions/upload-artifact@v4
+      if: always()
+      with:
+        name: kubernetes-experiment-evidence
+        path: evidence/
+        if-no-files-found: ignore
+    - name: Delete lab
+      if: always()
+      run: bash scripts/cluster.sh teardown

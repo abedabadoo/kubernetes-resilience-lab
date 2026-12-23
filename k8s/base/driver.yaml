@@ -1,0 +1,79 @@
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: experiment-driver
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: experiment-driver
+rules:
+- apiGroups: ["apps"]
+  resources: ["deployments"]
+  resourceNames: ["catalog", "recommendations"]
+  verbs: ["get"]
+- apiGroups: ["apps"]
+  resources: ["deployments/scale"]
+  resourceNames: ["recommendations"]
+  verbs: ["get", "patch"]
+# Pod names are generated. This is intentionally namespaced; the client also
+# requires the laboratory label and uses the pod UID deletion precondition.
+- apiGroups: [""]
+  resources: ["pods"]
+  verbs: ["get", "list", "delete"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: experiment-driver
+subjects:
+- kind: ServiceAccount
+  name: experiment-driver
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: experiment-driver
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: driver
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: driver
+  template:
+    metadata:
+      labels:
+        app: driver
+        app.kubernetes.io/part-of: resilience-lab
+    spec:
+      serviceAccountName: experiment-driver
+      automountServiceAccountToken: true
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        runAsGroup: 10001
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+      - name: driver
+        image: resilience-lab:local
+        imagePullPolicy: Never
+        command: ["python", "-c", "import time; time.sleep(86400)"]
+        env:
+        - name: RESILAB_ENABLE_FAULTS
+          value: isolated-lab-only
+        resources:
+          requests:
+            cpu: 150m
+            memory: 128Mi
+          limits:
+            cpu: "2"
+            memory: 512Mi
+        securityContext:
+          allowPrivilegeEscalation: false
+          readOnlyRootFilesystem: true
+          capabilities:
+            drop: ["ALL"]

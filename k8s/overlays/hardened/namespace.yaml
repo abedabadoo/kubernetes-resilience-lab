@@ -1,0 +1,7 @@
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: resilab-hardened
+  labels:
+    app.kubernetes.io/part-of: resilience-lab
+    pod-security.kubernetes.io/enforce: restricted
